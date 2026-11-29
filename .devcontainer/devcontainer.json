@@ -1,0 +1,26 @@
+{
+  "name": "OpenCode workspace",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  "remoteUser": "node",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "postCreateCommand": "npm install --global @opencode/cli && opencode --version",
+  "postStartCommand": "opencode service start",
+  "forwardPorts": [
+    49374
+  ],
+  "portsAttributes": {
+    "49374": {
+      "label": "OpenCode (private)",
+      "onAutoForward": "notify"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    }
+  }
+}
