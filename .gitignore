@@ -1,0 +1,14 @@
+# Cloned projects are independent repositories.
+projects/
+
+# Local secrets and credentials.
+.env
+.env.*
+*.pem
+*.key
+*.local
+
+# Local dependencies and build output.
+node_modules/
+dist/
+.next/
