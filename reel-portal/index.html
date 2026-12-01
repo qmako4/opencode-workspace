@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Reel Studio</title>
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;color:#f1f0ed;background:#151615;color-scheme:dark}*{box-sizing:border-box}body{margin:0}main{max-width:640px;margin:auto;padding:32px 20px 72px}h1{font-size:39px;letter-spacing:-2px;margin:10px 0}h2{font-size:19px;margin:0 0 14px}p,small{color:#b1b3ac;line-height:1.5}small{display:block}.tag{color:#b5ed9a;letter-spacing:2px;text-transform:uppercase;font-size:11px;font-weight:800}.card{background:#212321;border:1px solid #373a36;border-radius:16px;padding:20px;margin:18px 0}label{display:block;font-weight:650;margin:14px 0 7px}input{display:block;width:100%;padding:13px;border:1px solid #50534d;border-radius:10px;background:#191b19;font:inherit}button,a.button{border:0;background:#b5ed9a;color:#192016;border-radius:10px;padding:14px 16px;font:inherit;font-weight:700;text-decoration:none;display:block;width:100%;margin-top:12px;text-align:center;cursor:pointer}button.secondary,a.secondary{background:#393d37;color:#fff}button:disabled{opacity:.5;cursor:default}progress{width:100%;accent-color:#b5ed9a}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#ccc}video{width:100%;max-height:530px;border-radius:10px;background:#080808}#error{color:#ffb3a4;white-space:pre-wrap}#jobList .card{margin:12px 0}.status{font-size:12px;text-transform:uppercase;color:#b5ed9a;font-weight:700}.files{font-size:13px;word-break:break-word}.hidden{display:none}header{margin-bottom:24px}
+</style></head><body><main><header><div class="tag">Private workspace / 01</div><h1>Reel Studio</h1><p>Upload footage, add a style reference, and brief your OpenCode editor.</p></header>
+<section id="login" class="card"><h2>Unlock your studio</h2><label for="password">Studio password</label><input id="password" type="password" autocomplete="current-password"><button id="signIn">Sign in</button><small>Get your private password from the Codespace terminal.</small></section>
+<div id="studio" class="hidden"><section class="card"><h2>New edit</h2><label for="raw">01 / Raw footage</label><input id="raw" type="file" accept="video/*,.mkv" multiple><label for="refs">02 / Reference Reels (optional)</label><input id="refs" type="file" accept="video/*,.mkv" multiple><p><small>Files stay in your private Codespace, outside Git. Keep this page open during upload. No AI is started and no media is sent to an AI provider by uploading.</small></p><button id="upload">Upload footage</button><progress id="progress" max="100" value="0" class="hidden"></progress><p id="uploadStatus"></p></section>
+<div><h2>Edits</h2><button id="refresh" class="secondary">Refresh jobs</button><div id="jobList"></div></div></div><p id="error" role="alert"></p></main>
+<script>
+const $=id=>document.getElementById(id);
+async function request(path,method='GET',body,headers={}){
+ const h={'X-Reel-Request':'1',...headers}; let data=body;
+ if(body && !(body instanceof Blob)){h['Content-Type']='application/json';data=JSON.stringify(body)}
+ const r=await fetch(path,{method,headers:h,body:data,credentials:'same-origin'});
+ let result=await r.json();if(!r.ok)throw new Error(result.error||'Request failed');return result;
+}
+function error(e){$('error').textContent=e.message||String(e)}
+function node(tag,content,cls){const n=document.createElement(tag);if(content)n.textContent=content;if(cls)n.className=cls;return n}
+function action(label,fn,cls){let b=node('button',label,cls);b.onclick=async()=>{b.disabled=true;$('error').textContent='';try{await fn()}catch(e){error(e)}finally{b.disabled=false}};return b}
+async function copy(s){try{await navigator.clipboard.writeText(s);return true}catch{const t=node('textarea');t.value=s;document.body.append(t);t.select();let ok=document.execCommand('copy');t.remove();return ok}}
+async function load(){
+ const jobs=await request('/api/jobs');
+ $('login').classList.add('hidden');$('studio').classList.remove('hidden');
+ const list=$('jobList');list.replaceChildren();
+ if(!jobs.length)list.append(node('p','No edits yet.'));
+ for(const j of jobs){
+  const card=node('div','','card');card.append(node('div',j.status.replaceAll('_',' '),'status'),node('h2','Reel '+j.id.slice(0,8)),node('small',j.created));
+  card.append(node('p',j.files.map(f=>f.kind+' / '+f.name+' ('+Math.round(f.received/f.size*100)+'%)').join('\n'),'files'));
+  if(j.session)card.append(node('small','OpenCode session: '+j.session));
+  if(j.analysis==='complete')card.append(node('small','Gemini visual/audio analysis and Whisper timestamps saved.'));
+  if(j.analysis==='running')card.append(node('small','Analyzing footage. Refresh later; keep the Codespace running.'));
+  if(j.analysis_error)card.append(node('small',j.analysis_error));
+  if(j.status!=='uploading'&&j.status!=='analyzing'){
+   card.append(action('Copy edit prompt',async()=>{if(await copy(j.prompt)){alert('Copied. Paste into your Smart agent in the cloud OpenCode app.')}else{prompt('Copy this prompt:',j.prompt)}},'secondary'));
+   if(j.status==='ready'&&j.analysis!=='complete')card.append(action('Analyze with Gemini',async()=>{
+    if(!confirm('Send the uploaded videos to Google Gemini for analysis? Your connected Gemini project may charge if it has billing enabled. Confirm only if you accept this. No paid fallback will be attempted.'))return;
+    await request('/api/jobs/'+j.id+'/analyze','POST',{approved:true});await load();
+   }));
+   if(j.status==='ready')card.append(action('Stage in OpenCode (no AI spend)',async()=>{await request('/api/jobs/'+j.id+'/queue','POST',{});await load()}));
+   if(j.status==='queued')card.append(node('p','Open this Reel session in OpenCode and resume it using your chosen model. Approve paid models only when needed.'));
+   if(j.status==='handoff_failed')card.append(node('small','Automatic handoff unavailable. Copy the prompt into OpenCode instead.'));
+  }
+  for(const n of j.outputs){
+   const url='/download/'+j.id+'/'+n;
+   if(n==='final.mp4'){const v=document.createElement('video');v.src=url;v.controls=true;v.preload='metadata';v.playsInline=true;card.append(v)}
+   const a=node('a','Download '+n,'button secondary');a.href=url;a.download=n;card.append(a)
+  }
+  list.append(card);
+ }
+}
+$('signIn').onclick=async()=>{try{$('error').textContent='';await request('/api/login','POST',{password:$('password').value});$('password').value='';await load()}catch(e){error(e)}};
+$('refresh').onclick=()=>load().catch(error);
+$('upload').onclick=async()=>{
+ const raw=[...$('raw').files],refs=[...$('refs').files],files=[...raw.map(file=>({file,kind:'raw'})),...refs.map(file=>({file,kind:'references'}))];
+ if(!raw.length){error(new Error('Select at least one raw clip.'));return}
+ if(files.some(x=>!x.file.size||x.file.size>4*1024**3)){error(new Error('Each file must be between 1 byte and 4 GiB.'));return}
+ const b=$('upload');b.disabled=true;$('error').textContent='';$('progress').classList.remove('hidden');
+ try{
+  const j=await request('/api/jobs','POST',{});let total=files.reduce((s,x)=>s+x.file.size,0),sent=0;
+  for(const {file,kind} of files){
+   const f=await request('/api/jobs/'+j.id+'/file','POST',{name:file.name,size:file.size,kind});
+   for(let offset=0;offset<file.size;){
+    const chunk=file.slice(offset,offset+4*1024*1024);
+    const result=await request('/api/jobs/'+j.id+'/chunk','POST',chunk,{'X-File-ID':f.id,'X-Offset':String(offset)});
+    sent+=result.received-offset;offset=result.received;
+    $('progress').value=sent/total*100;$('uploadStatus').textContent='Uploading '+file.name+' · '+Math.round(sent/total*100)+'%';
+   }
+  }
+  await request('/api/jobs/'+j.id+'/finish','POST',{});
+  $('raw').value='';$('refs').value='';$('uploadStatus').textContent='Uploaded. Your edit is ready to hand off to OpenCode.';await load();
+ }catch(e){error(e);$('uploadStatus').textContent='Upload or finish interrupted. Check your jobs before trying again.'}finally{b.disabled=false}
+};
+load().catch(()=>{});
+</script></body></html>

@@ -6,11 +6,16 @@
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "postCreateCommand": "npm install --global @opencode/cli && opencode --version",
-  "postStartCommand": "opencode service start",
+  "postStartCommand": "opencode service start && bash reel-portal/start.sh",
   "forwardPorts": [
-    49374
+    49374,
+    8787
   ],
   "portsAttributes": {
+    "8787": {
+      "label": "Private Reel Studio",
+      "onAutoForward": "notify"
+    },
     "49374": {
       "label": "OpenCode (private)",
       "onAutoForward": "notify"
